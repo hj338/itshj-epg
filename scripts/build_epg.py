@@ -25,20 +25,32 @@ def download(url: str, path: Path) -> None:
             out.write(block)
 
 def xmltv_time(value: str):
-    # XMLTV timestamps normally start YYYYMMDDhhmmss followed by an optional timezone.
+    """Parse common XMLTV timestamps, including compact and colonized offsets."""
+    import re
+    from datetime import datetime, timedelta, timezone
+
     s = (value or "").strip()
-    if len(s) < 14 or not s[:14].isdigit(): return None
+    # XMLTV commonly uses YYYYMMDDhhmmss +0530. Also accept Z, +05:30,
+    # missing timezone (treated as UTC), and optional fractional seconds.
+    m = re.fullmatch(r"(\d{14})(?:\.(\d+))?\s*(Z|[+-]\d{2}:?\d{2})?", s)
+    if not m:
+        return None
+    base, fraction, zone = m.groups()
     try:
-        dt = datetime.strptime(s[:14], "%Y%m%d%H%M%S")
-        rest = s[14:].strip()
-        if rest in ("+0000", "-0000", ""):
-            return dt.replace(tzinfo=timezone.utc)
-        if len(rest) == 5 and rest[0] in "+-" and rest[1:].isdigit():
-            sign = 1 if rest[0] == "+" else -1
-            offset = timedelta(hours=int(rest[1:3]), minutes=int(rest[3:5])) * sign
-            return dt.replace(tzinfo=timezone(offset)).astimezone(timezone.utc)
-        return dt.replace(tzinfo=timezone.utc)
-    except ValueError:
+        dt = datetime.strptime(base, "%Y%m%d%H%M%S")
+        if fraction:
+            dt = dt.replace(microsecond=int((fraction + "000000")[:6]))
+        if not zone or zone == "Z":
+            tz = timezone.utc
+        else:
+            compact = zone.replace(":", "")
+            sign = 1 if compact[0] == "+" else -1
+            hours, minutes = int(compact[1:3]), int(compact[3:5])
+            if hours > 23 or minutes > 59:
+                return None
+            tz = timezone(sign * timedelta(hours=hours, minutes=minutes))
+        return dt.replace(tzinfo=tz).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
 
 def main():
@@ -62,6 +74,7 @@ def main():
                 with gzip.open(gz_path, "rb") as stream:
                     context = ET.iterparse(stream, events=("start", "end"))
                     _, root = next(context)
+                    raw_programmes = matched_programmes = valid_times = in_window = 0
                     for event, elem in context:
                         if event != "end":
                             continue
@@ -73,24 +86,41 @@ def main():
                                 local_owned.add(cid)
                                 ch_out.write(ET.tostring(elem, encoding="utf-8"))
                                 ch_out.write(b"\n")
-                                channel_count += 1; local_channels += 1
-                            elem.clear(); root.clear()
+                                channel_count += 1
+                                local_channels += 1
+                            # Remove only this completed top-level element. Clearing the whole
+                            # root while iterparsing can discard siblings not yet processed.
+                            root.remove(elem)
                         elif tag == "programme":
+                            raw_programmes += 1
                             cid = (elem.attrib.get("channel") or "").strip()
-                            # First provider that defines a channel ID owns that ID. This prevents
-                            # conflicting schedules from later providers overwriting it.
                             if cid in local_owned:
-                                start = xmltv_time(elem.attrib.get("start", ""))
-                                stop = xmltv_time(elem.attrib.get("stop", ""))
-                                if start and stop and stop > now and start < cutoff:
-                                    pr_out.write(ET.tostring(elem, encoding="utf-8"))
-                                    pr_out.write(b"\n")
-                                    programme_count += 1; local_programmes += 1
-                            elem.clear(); root.clear()
+                                matched_programmes += 1
+                                start_time = xmltv_time(elem.attrib.get("start", ""))
+                                stop_time = xmltv_time(elem.attrib.get("stop", ""))
+                                if start_time and stop_time and stop_time > start_time:
+                                    valid_times += 1
+                                    if stop_time > now and start_time < cutoff:
+                                        pr_out.write(ET.tostring(elem, encoding="utf-8"))
+                                        pr_out.write(b"\n")
+                                        programme_count += 1
+                                        local_programmes += 1
+                                        in_window += 1
+                            root.remove(elem)
                 stats.append((provider, local_channels, local_programmes))
-                print(f"{provider}: {local_channels} new channels, {local_programmes} programmes", flush=True)
+                print(
+                    f"{provider}: {local_channels} new channels, {local_programmes} programmes "
+                    f"(raw={raw_programmes}, channel-matched={matched_programmes}, "
+                    f"valid-times={valid_times}, within-7-days={in_window})",
+                    flush=True,
+                )
                 if local_channels == 0 or local_programmes == 0:
-                    raise RuntimeError(f"{provider} feed had no usable data; refusing to publish a potentially incomplete guide")
+                    raise RuntimeError(
+                        f"{provider} feed has no usable programmes. Diagnostics: "
+                        f"raw={raw_programmes}, channel-matched={matched_programmes}, "
+                        f"valid-times={valid_times}, within-7-days={in_window}. "
+                        "Refusing to publish a potentially incomplete guide."
+                    )
 
         if channel_count == 0 or programme_count == 0:
             raise RuntimeError("Combined EPG is empty; refusing to publish")
