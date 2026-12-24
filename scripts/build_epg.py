@@ -7,11 +7,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SOURCES = [
-    ("JioTV", "https://raw.githubusercontent.com/DebugDyno/epg-guides/main/guides/jiotv.com.xml.gz"),
-    ("Tata Play", "https://raw.githubusercontent.com/DebugDyno/epg-guides/main/guides/tataplay.com.xml.gz"),
-    ("Airtel Xstream", "https://raw.githubusercontent.com/DebugDyno/epg-guides/main/guides/airtelxstream.in.xml.gz"),
-    ("DishTV", "https://raw.githubusercontent.com/DebugDyno/epg-guides/main/guides/dishtv.in.xml.gz"),
-    ("ZEE5", "https://raw.githubusercontent.com/DebugDyno/epg-guides/main/guides/zee5.com.xml.gz"),
+    ("JioTV", "https://raw.githubusercontent.com/jasonramg/iptv-epg/main/epg/jiotv.xml.gz"),
+    ("Tata Play", "https://raw.githubusercontent.com/jasonramg/iptv-epg/main/epg/tataplay.xml.gz"),
+    ("Airtel Xstream", "https://raw.githubusercontent.com/jasonramg/iptv-epg/main/epg/airtel.xml.gz"),
+    ("DishTV", "https://raw.githubusercontent.com/jasonramg/iptv-epg/main/epg/dishtv.xml.gz"),
+    ("ZEE5", "https://raw.githubusercontent.com/jasonramg/iptv-epg/main/epg/zee5.xml.gz"),
 ]
 DAYS = 7
 USER_AGENT = "itshj-epg-builder/1.0 (+https://github.com/hj338/itshj-epg)"
